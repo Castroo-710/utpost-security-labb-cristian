@@ -10,7 +10,7 @@ Kräver **Docker Desktop** och **Node 22.18+** (`node -v`).
 
 ```bash
 docker compose up --build -d          # postgres, mongo, api och client (nginx på :3001)
-docker compose exec api npm run seed  # första gången: testdata i Postgres
+docker compose exec api node src/db/seed.js  # seeda om (seedas annars själv vid start, SEED_ON_START=1)
 ```
 
 Allt nås genom klientens nginx: http://localhost:3001 · http://localhost:3001/api/health (ska svara `"postgres":"ok","mongodb":"ok"`) · http://localhost:3001/graphql (GraphiQL). API:ets egen port är inte publicerad.

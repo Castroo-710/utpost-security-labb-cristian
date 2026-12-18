@@ -1,0 +1,14 @@
+# ZAP baseline (v.46): vilka regler som gör jobbet Säkerhet rött (FAIL). Övriga varningar syns i
+# rapporten men stoppar inte (-I i ci.yml). Kolumner: regel-id, FAIL/WARN/IGNORE, varför.
+# Regel-id: https://www.zaproxy.org/docs/alerts/
+10038	FAIL	Content-Security-Policy saknas: headern som gör en injicerad <script> ofarlig (XSS)
+10021	FAIL	X-Content-Type-Options saknas: browsern kan tolka en fil som något annat än den är
+10020	FAIL	Anti-clickjacking saknas: sidan går att bädda in i en iframe hos någon annan
+10036	FAIL	Servern skriver ut sin version: hjälper en angripare att hitta kända sårbarheter
+10098	FAIL	Cross-Domain Misconfiguration: CORS med * – hålet vi lagade i PR #1 får inte komma tillbaka
+90004	FAIL	Site isolation (CORP, COOP, COEP) saknas: hittat av ZAP i labben och lagat, ska inte försvinna igen
+10055	WARN	CSP med svaga direktiv: varna, vår CSP är redan 'self' rakt igenom
+10109	IGNORE	Modern Web Application: ZAP konstaterar bara att det är en SPA, inget fynd
+10049	IGNORE	Storable and Cacheable Content: /assets/ ska cachas ett år, filnamnen har hash (nginx.conf.template)
+10094	IGNORE	Base64 Disclosure: en base64-sträng i den byggda bundlen (inbäddad ikon), ingen hemlighet
+90005	IGNORE	Sec-Fetch-Dest saknas: gäller ZAP-spindelns egna requests, inte vad appen skickar
