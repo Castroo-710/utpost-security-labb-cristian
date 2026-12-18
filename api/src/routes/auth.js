@@ -29,12 +29,13 @@ authRouter.post(
   '/register',
   validate(registerSchema),
   wrap(async (req, res) => {
-    const { email, password, displayName, role = 'member' } = req.body;
+    const { email, password, displayName } = req.body;
     const exists = await pool.query('select 1 from users where email = $1', [email]);
     if (exists.rows[0]) return res.status(409).json({ error: 'e-postadressen används redan' });
     const result = await pool.query(
       'insert into users (email, password_hash, display_name, role) values ($1,$2,$3,$4) returning *',
-      [email, await hashPassword(password), displayName, role],
+      // v.46 (A01): nya konton är alltid member. Redaktörer utses av någon som redan är redaktör.
+      [email, await hashPassword(password), displayName, 'member'],
     );
     res.status(201).json({ token: sign(result.rows[0]), user: publicUser(result.rows[0]) });
   }),

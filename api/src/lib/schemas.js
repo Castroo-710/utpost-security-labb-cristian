@@ -14,8 +14,8 @@ export const registerSchema = z.object({
   email: z.email().max(254),
   password: z.string().min(8, 'minst 8 tecken').max(200),
   displayName: z.string().trim().min(1).max(80),
-  // Redaktionen skapar sina egna konton via samma formulär och kryssar i "redaktör".
-  role: z.enum(['member', 'editor']).optional(),
+  // v.46 (A01): här fanns `role: z.enum(['member', 'editor'])`, så vem som helst kunde registrera
+  // sig som redaktör. Rollen är inte indata. Zod tar bort okända fält, så `role` i en body ignoreras.
 });
 
 export const createTourSchema = z.object({
@@ -42,6 +42,16 @@ export const photoUploadSchema = z.object({
   filename: z.string().trim().min(1).max(255),
   width: z.coerce.number().int().min(1).max(20_000),
   height: z.coerce.number().int().min(1).max(20_000),
+});
+
+// PUT /api/guides/:id – redaktionens ändring av en guide (v.46). Samma gränser som i formuläret.
+export const guideUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  region: z.string().trim().min(1).max(60),
+  difficulty: z.enum(['lätt', 'medel', 'svår']),
+  lengthKm: z.coerce.number().min(0).max(1000),
+  bodyHtml: z.string().max(50_000),
+  published: z.boolean(),
 });
 
 // GET /api/guides/search?q=…  – query-strängen är också indata.
