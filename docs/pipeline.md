@@ -41,10 +41,38 @@ flowchart LR
 
 `npm ci` dominerar – den installerar alla workspaces (`shared`, `api`, `client`). React-klienten `web/` och dess beroenden togs bort i M6.
 
+## Säkerhet (M8)
+
+Jobbet **Säkerhet** kör på varje PR och push, parallellt med de andra jobben. Stegen är ordnade med det billigaste först, så att ett fynd i `npm audit` stoppar jobbet innan imagerna byggs.
+
+```mermaid
+flowchart LR
+  A[npm audit<br/>beroenden] --> T1[Trivy fs<br/>lockfiler · hemligheter · Dockerfiles]
+  T1 --> C[docker compose up<br/>--build --wait]
+  C --> T2[Trivy image<br/>utpost-api · utpost-client]
+  T2 --> Z[ZAP baseline<br/>mot localhost:3001]
+```
+
+| Steg | Tid (PR #2) | Rött när |
+|---|---|---|
+| `npm ci` | 6 s | – |
+| `npm audit --omit=dev --audit-level=high` | <1 s | high eller critical i det som körs i produktion |
+| Trivy fs (`vuln,secret,misconfig`) | 13 s | HIGH/CRITICAL med fix, utom det som står i `.trivyignore.yaml` |
+| `docker compose up -d --build --wait` | 38 s | – (appen måste starta och bli healthy) |
+| Trivy image `utpost-api` och `utpost-client` | 5 s + 4 s | samma som Trivy fs |
+| ZAP baseline | 56 s | en FAIL-regel i `.zap/rules.tsv` (`-I`: övriga varningar syns men stoppar inte) |
+
+Hela jobbet tog **2 min 26 s på PR #2**. Det är det långsammaste jobbet, men det körs parallellt.
+
+**Bevis:** [PR #3](https://github.com/Castroo-710/utpost-security-labb-cristian/pull/3) bytte till `express` 4.17.1. Säkerhet blev rött redan i `npm audit`, resten av stegen hoppades över, merge blockerades, och PR:en stängdes utan merge.
+
+**Undantag:** `.trivyignore.yaml` (YAML så att undantaget gäller en enda fil) och `.zap/rules.tsv`. Båda har en motivering per rad, se `docs/security.md`.
+
 ## Branch protection (ruleset på `main`)
 
 - Kräver PR – ingen pushar direkt till `main`
-- Kräver status checks **Kvalitet**, **Bygg**, **Integration** och **Image** gröna innan merge
+- Kräver status checks **Kvalitet**, **Bygg**, **Integration**, **Image** och **Säkerhet** gröna innan merge
+- 0 godkännare i det här labbrepot (jag gör labben ensam), minst 1 i teamrepot
 - Kräver att branchen är uppdaterad mot `main` före merge (annars testas en kod som aldrig kommer att finnas)
 - Gäller även admins
 - *Deploy → Azure Functions* (M7) är inte heller en status check. **Två deployjobb, oberoende av varandra** – API:et läser funktionens adress ur miljön (`IMAGE_FUNCTION_URL`), så ordningen spelar ingen roll, och det ena kan vara rött utan att det andra är det.
