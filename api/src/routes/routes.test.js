@@ -163,3 +163,94 @@ describe('Validering av indata – A10 Mishandling of Exceptional Conditions', (
     expect(await res.json()).toEqual({ error: 'ogiltig JSON' });
   });
 });
+
+// Fredagens labb (v.46): hålen som fanns kvar i mallen. Testerna skrevs FÖRE fixarna och var röda
+// mot mallen – den röda körningen finns i PR:en. Seeden: användare 1 är redaktör, 2 är medlem.
+describe('A01 Broken Access Control – guider, turer och användare', () => {
+  const guideBody = (guide) => ({
+    title: guide.title,
+    region: guide.region,
+    difficulty: guide.difficulty,
+    lengthKm: Number(guide.length_km),
+    bodyHtml: guide.body_html,
+    published: guide.published,
+  });
+  const guide1 = async () => (await pool.query('select * from guides where id = 1')).rows[0];
+
+  it('PUT /api/guides/:id utan token ger 401 och guiden är oförändrad', async () => {
+    const before = await guide1();
+    const res = await api('/api/guides/1', { method: 'PUT', body: { ...guideBody(before), title: 'Hackad' } });
+    expect(res.status).toBe(401);
+    expect((await guide1()).title).toBe(before.title);
+  });
+
+  it('PUT /api/guides/:id som medlem ger 403 – bara redaktionen får ändra guider', async () => {
+    const before = await guide1();
+    const res = await api('/api/guides/1', {
+      method: 'PUT',
+      token: sign(await userRow(2)),
+      body: { ...guideBody(before), title: 'Hackad' },
+    });
+    expect(res.status).toBe(403);
+    expect((await guide1()).title).toBe(before.title);
+  });
+
+  it('PUT /api/guides/:id som redaktör: ogiltig body ger 400, en riktig ändring 200, okänt id 404', async () => {
+    const editor = sign(await userRow(1));
+    const before = await guide1();
+    const ogiltig = await api('/api/guides/1', { method: 'PUT', token: editor, body: { title: '' } });
+    expect(ogiltig.status).toBe(400);
+    const ok = await api('/api/guides/1', { method: 'PUT', token: editor, body: guideBody(before) });
+    expect(ok.status).toBe(200);
+    const saknas = await api('/api/guides/999999', { method: 'PUT', token: editor, body: guideBody(before) });
+    expect(saknas.status).toBe(404);
+  });
+
+  it('PATCH /api/tours/:id: en medlem kan inte byta titel på någon annans tur (403)', async () => {
+    const tour = (await pool.query('select id, user_id, title from tours where user_id <> 2 order by id limit 1')).rows[0];
+    const res = await api(`/api/tours/${tour.id}`, {
+      method: 'PATCH',
+      token: sign(await userRow(2)),
+      body: { title: 'Någon annans tur nu' },
+    });
+    expect(res.status).toBe(403);
+    expect((await pool.query('select title from tours where id = $1', [tour.id])).rows[0].title).toBe(tour.title);
+  });
+
+  it('registrering kan inte ge sig själv rollen editor', async () => {
+    const email = `rollen.${Date.now()}@example.com`;
+    const res = await api('/api/auth/register', {
+      method: 'POST',
+      body: { email, password: 'hemligt123', displayName: 'Ny', role: 'editor' },
+    });
+    const { rows } = await pool.query('select role from users where email = $1', [email]);
+    await pool.query('delete from users where email = $1', [email]);
+    expect(res.status).toBe(201);
+    expect(rows[0].role).toBe('member');
+  });
+
+  it('GET /api/users kräver redaktör: utan token 401, medlem 403, redaktör 200', async () => {
+    expect((await api('/api/users')).status).toBe(401);
+    expect((await api('/api/users', { token: sign(await userRow(2)) })).status).toBe(403);
+    expect((await api('/api/users', { token: sign(await userRow(1)) })).status).toBe(200);
+  });
+});
+
+describe('A02 Security Misconfiguration – CORS och felsvar', () => {
+  it('en request från en annan origin får ingen access-control-allow-origin', async () => {
+    const res = await fetch(`${base}/api/guides`, { headers: { origin: 'https://angripare.example' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('ett 500-svar innehåller ingen stack trace', async () => {
+    // guideId passerar valideringen men är för stort för Postgres integer – ett riktigt internt fel.
+    const res = await api('/api/tours', {
+      method: 'POST',
+      token: sign(await userRow(2)),
+      body: { title: 'Felsvar', startedAt: '2026-11-13T08:00:00Z', distanceM: 100, guideId: 3_000_000_000 },
+    });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'internt fel' });
+  });
+});

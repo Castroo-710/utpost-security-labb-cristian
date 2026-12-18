@@ -1,5 +1,4 @@
 import express from 'express';
-import cors from 'cors';
 import { ZodError } from 'zod';
 import { config } from './config.js';
 import { pool } from './db/client.js';
@@ -15,7 +14,9 @@ import { yoga } from './graphql/server.js';
 // på en fast port – routes.test.js startar den på en ledig port, anropar den och stänger den.
 export const app = express();
 
-app.use(cors());
+// v.46 (A02, Security Misconfiguration): här stod app.use(cors()), som svarade
+// Access-Control-Allow-Origin: * till alla. Klienten når API:et från samma origin (nginx i
+// containern, Vite-proxyn lokalt), så CORS behövs inte alls. Ingen header = browsern stoppar andra sidor.
 
 // GraphQL (M4): en endpoint bredvid REST-routerna. Ligger före express.json() – yoga läser sin egen body.
 app.use(yoga.graphqlEndpoint, yoga);
@@ -65,6 +66,7 @@ app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'ogiltig JSON' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'för stor request' });
   console.error(`${req.method} ${req.originalUrl}: ${err.message}`);
-  // stack med i svaret tills loggarna i Azure går att söka i – då slipper vi gissa vad som hände.
-  res.status(500).json({ error: 'internt fel', stack: err.stack });
+  // v.46 (A02): här skickades err.stack med i svaret, med filsökvägar, bibliotek och SQL-fel till
+  // vem som helst. Detaljerna hör hemma i loggen (raden ovan), inte hos den som anropar.
+  res.status(500).json({ error: 'internt fel' });
 });
