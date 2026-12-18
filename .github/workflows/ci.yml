@@ -1,11 +1,12 @@
 # Utpost – CI (M1, utbyggd i M4, M5, M6, M7)
 # Varje PR mot main och varje push till main: lint, formatkontroll, typkontroll, tester och bygge.
-# Rött någonstans = PR:en får inte mergas (branch protection kräver "Kvalitet", "Bygg", "Integration" och "Image").
+# Rött någonstans = PR:en får inte mergas (branch protection kräver "Kvalitet", "Bygg", "Integration", "Image" och "Säkerhet").
 # M4: jobbet Image bygger Docker-imagerna. På PR byggs de bara (går Dockerfilen igenom?),
 # på main byggs de och publiceras i GHCR, taggade med commitens sha.
 # M5: jobbet Integration kör API-testerna mot riktiga databaser som startas för jobbet (services).
 # M6: jobbet Deploy → Azure staging byter image i staging efter merge till main.
 # M7: jobbet Deploy → Azure Functions lägger upp functions/ i function-appen efter merge till main.
+# M8 (v.46): jobbet Säkerhet – npm audit, Trivy på repot och imagerna, ZAP baseline mot appen.
 name: CI
 
 on:
@@ -83,6 +84,71 @@ jobs:
       - run: npm run seed          # tom databas → testdata, exakt som lokalt
       - run: npm run migrate:logs  # mätpunkterna till Mongo – testet för Tour.logs kräver det
       - run: npm run test:api
+
+  security:
+    name: Säkerhet
+    runs-on: ubuntu-latest # parallellt med Kvalitet, Bygg och Integration
+    env:
+      COMPOSE_PROJECT_NAME: utpost # imagerna heter då utpost-api och utpost-client
+      # Undantagen med motivering. YAML-formatet så att ett undantag gäller EN fil, inte hela repot.
+      TRIVY_IGNOREFILE: .trivyignore.yaml
+    # Billigast först: faller audit behöver vi inte vänta på ett docker-bygge.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Beroenden – npm audit (det som körs i produktion, high och critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Repot – Trivy (beroenden, hemligheter, Dockerfiles)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      # ZAP ska anropa appen som den körs på riktigt: nginx med headrarna framför API:et.
+      - name: Bygg imagerna och starta appen (compose)
+        run: docker compose up -d --build --wait
+
+      - name: Imagen api – Trivy (Alpine-paket, Node, npm-paket)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: utpost-api
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Imagen client – Trivy (nginx och Alpine-paket)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: utpost-client
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Appen – ZAP baseline mot den körande appen
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: http://localhost:3001
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -a -I # -I: varningar syns i rapporten, bara FAIL-reglerna i rules.tsv stoppar
+          fail_action: true
+          allow_issue_writing: false
+          artifact_name: zap-rapport
+
+      - name: Loggar från appen (bara om något gick fel)
+        if: failure()
+        run: docker compose logs --tail 50 api client
 
   build:
     name: Bygg

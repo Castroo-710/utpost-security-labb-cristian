@@ -1,0 +1,11 @@
+# Trivy-fynd vi medvetet låter vara (v.46). Varje post: id, VILKEN fil, och varför.
+# YAML-formatet i stället för .trivyignore: där gäller ett id i hela repot, och då hade Trivy
+# slutat varna även om någon tar bort USER node ur api/Dockerfile.
+misconfigurations:
+  - id: AVD-DS-0002
+    paths:
+      - client/Dockerfile
+    statement: >-
+      nginx:alpine startar huvudprocessen som root för att binda port 80 och köra envsubst på mallen
+      i /etc/nginx/templates, och byter själv till användaren nginx för arbetsprocesserna som tar emot
+      anropen. Omprövas före produktion (nginxinc/nginx-unprivileged på 8080). Cristian, 2026-12-18.
